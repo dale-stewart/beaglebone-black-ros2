@@ -1,0 +1,87 @@
+# BeagleBone Black + ROS 2 Lyrical (LTS) on Yocto 6.0 "Wrynose" (LTS)
+#
+# Layer pins mirror meta-ros's own kas/yocto/wrynose.yml (Yocto 6.0.4 point
+# release). Bump the commits together when moving to a newer point release.
+header:
+  version: 14
+
+machine: beaglebone-yocto
+distro: poky
+target:
+  - bbb-ros-image
+
+defaults:
+  repos:
+    branch: "wrynose"
+
+repos:
+  # This repository (provides meta-bbb-ros)
+  this:
+    layers:
+      meta-bbb-ros:
+
+  bitbake:
+    url: "https://github.com/openembedded/bitbake.git"
+    branch: "2.18"
+    commit: "51fd94a67fa17650a9ff623492005972bbc7d26f"
+    path: "layers/bitbake"
+    layers:
+      bitbake: "disabled"
+
+  openembedded-core:
+    url: "https://github.com/openembedded/openembedded-core.git"
+    commit: "0f03c732a0a2d0506b41b1abe60b3f368b2300dc"
+    path: "layers/openembedded-core"
+    layers:
+      meta:
+
+  meta-yocto:
+    url: "https://git.yoctoproject.org/meta-yocto"
+    commit: "7c25b11156553145fa6b241a2d4f65d94438f804"
+    path: "layers/meta-yocto"
+    layers:
+      meta-poky:
+      meta-yocto-bsp:   # provides MACHINE = beaglebone-yocto
+
+  meta-openembedded:
+    url: "https://github.com/openembedded/meta-openembedded.git"
+    commit: "f28a144aa0a0ae05ca2ee91e1aef6aa05f6a12db"
+    path: "layers/meta-openembedded"
+    layers:
+      meta-oe:
+      meta-python:
+      meta-multimedia:
+      meta-networking:
+
+  meta-ros:
+    url: "https://github.com/ros/meta-ros.git"
+    commit: "b24cf940a7dc73a1819a36488242b48f4cdb7694"
+    path: "layers/meta-ros"
+    layers:
+      meta-ros-common:
+      meta-ros2:
+      meta-ros2-lyrical:
+
+local_conf_header:
+  base: |
+    # usrmerge is expected by meta-ros
+    DISTRO_FEATURES:append = " usrmerge"
+    INHERIT += "rm_work"
+    # SPDX generation adds a lot of build time; re-enable for release builds
+    INHERIT_DISTRO:remove = "create-spdx"
+    # keep the hash-equivalence DB next to sstate so it persists
+    BB_HASHSERVE_DB_DIR = "${SSTATE_DIR}"
+
+  systemd: |
+    INIT_MANAGER = "systemd"
+    DISTRO_FEATURES:append = " pam"
+
+  dev: |
+    # Development conveniences: passwordless root over serial/SSH.
+    # REMOVE these for anything that leaves your bench.
+    IMAGE_FEATURES += "empty-root-password allow-empty-password allow-root-login post-install-logging"
+
+  sdk: |
+    # x86_64 host SDK; dev headers/libs only (dbg/src pkgs make it huge)
+    SDKMACHINE = "x86_64"
+    SDKIMAGE_FEATURES = "dev-pkgs"

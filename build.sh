@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Build wrapper around kas (runs natively on the host).
+#
+#   ./build.sh            build the SD-card image
+#   ./build.sh sdk        build the cross-SDK installer
+#   ./build.sh shell      open a bitbake shell
+#   ./build.sh checkout   only clone/update the layers
+#
+# Extra args after the command go to bitbake, e.g. ./build.sh image -k
+set -euo pipefail
+cd "$(dirname "$0")"
+
+KAS_FILE=kas/bbb-ros2.yml
+KAS="${KAS:-$PWD/.venv/bin/kas}"
+if [[ ! -x "$KAS" ]]; then
+    python3 -m venv .venv && .venv/bin/pip install -q kas
+fi
+
+# Persistent caches outside build/ so they survive a clean
+export DL_DIR="${DL_DIR:-$PWD/cache/downloads}"
+export SSTATE_DIR="${SSTATE_DIR:-$PWD/cache/sstate-cache}"
+mkdir -p "$DL_DIR" "$SSTATE_DIR"
+
+cmd="${1:-image}"; shift || true
+case "$cmd" in
+    image)    exec "$KAS" build "$KAS_FILE" -- "$@" ;;
+    sdk)      exec "$KAS" build "$KAS_FILE" --task populate_sdk -- "$@" ;;
+    shell)    exec "$KAS" shell "$KAS_FILE" ;;
+    checkout) exec "$KAS" checkout "$KAS_FILE" ;;
+    *) echo "usage: $0 [image|sdk|shell|checkout]" >&2; exit 2 ;;
+esac

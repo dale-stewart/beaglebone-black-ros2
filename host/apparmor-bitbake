@@ -1,0 +1,12 @@
+# Allow BitBake to create unprivileged user namespaces (used to cut tasks
+# off from the network) on Ubuntu 24.04+, which restricts them by default.
+# Scoped to the bitbake binary only; the system-wide restriction stays on.
+#
+# Install:  sudo install -m 644 host/apparmor-bitbake /etc/apparmor.d/bitbake
+#           sudo apparmor_parser -r /etc/apparmor.d/bitbake
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bitbake /**/bitbake/bin/bitbake flags=(unconfined) {
+  userns,
+}

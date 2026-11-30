@@ -1,0 +1,6 @@
+/.venv/
+/build/
+/layers/
+/cache/
+/build.log
+/build-sdk.log
