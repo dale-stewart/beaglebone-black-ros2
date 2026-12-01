@@ -13,6 +13,7 @@ DESCRIPTION = "${SUMMARY}"
 IMAGE_FEATURES += "ssh-server-openssh"
 
 IMAGE_INSTALL:append = " \
+    bbb-usb-net \
     demo-nodes-cpp \
     demo-nodes-py \
     example-interfaces \

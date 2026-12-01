@@ -55,6 +55,27 @@ source /opt/ros/lyrical/setup.sh
 ros2 run demo_nodes_cpp talker
 ```
 
+## USB networking
+
+The mini-USB port acts as a USB network adapter (CDC-NCM, `g_ncm`). The
+board is `192.168.7.2`. Its DHCP server gives your PC `192.168.7.1`, with
+no gateway or DNS, so your PC's internet traffic doesn't go through the
+board. On the PC the interface is always `enx020000bbb001`.
+
+```bash
+ssh root@192.168.7.2
+```
+
+If NetworkManager doesn't pick up the address automatically, add a static
+profile once:
+
+```bash
+sudo nmcli con add type ethernet ifname enx020000bbb001 con-name bbb-usb \
+    ipv4.method manual ipv4.addresses 192.168.7.1/24 ipv6.method link-local
+```
+
+The setup comes from `meta-bbb-ros/recipes-connectivity/bbb-usb-net/`.
+
 ## Using the SDK
 
 ```bash

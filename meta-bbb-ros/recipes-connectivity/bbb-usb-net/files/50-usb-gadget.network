@@ -1,0 +1,17 @@
+# USB gadget network on the BBB's mini-USB port (board side).
+# Matched by MAC rather than name, since udev may rename usb0.
+[Match]
+MACAddress=02:00:00:bb:b0:02
+
+[Network]
+Address=192.168.7.2/24
+DHCPServer=yes
+LinkLocalAddressing=ipv6
+
+[DHCPServer]
+# Hand the host 192.168.7.1; don't advertise a gateway or DNS so the host
+# keeps using its own uplink for everything else.
+PoolOffset=1
+PoolSize=1
+EmitRouter=no
+EmitDNS=no
