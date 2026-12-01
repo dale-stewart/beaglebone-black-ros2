@@ -52,7 +52,7 @@ Build with `bitbake <image> -c populate_sdk`, install the SDK, source `environme
      .../rosidl_runtime_c/... -> .../builtin_interfaces/... -> .../rclcpp/cmake/rclcppConfig.cmake:41 (include)
    ```
 
-3. With `ament-cmake-ros-core` also added to the target packages, the package configures and cross-compiles. The output is an `ELF 32-bit LSB pie executable, ARM, EABI5`.
+3. With `ament-cmake-ros-core` also added to the target packages, the package configures and cross-compiles. The output is an `ELF 32-bit LSB pie executable, ARM, EABI5`. Copied to the BeagleBone Black running the matching image, it runs as node `/bbb_talker`, and `ros2 topic echo /chatter --once` on the board receives its message (`data: hello from BBB`).
 
 **Proposed fix**
 
@@ -76,4 +76,4 @@ My workaround, which appends these packages in my image recipe: [`bbb-ros-image.
 
 ---
 
-*AI disclosure:* I used an AI coding assistant (Claude Code) to diagnose this and draft this issue. I reviewed the results. The build and SDK results are from my own builds.
+*AI disclosure:* I used an AI coding assistant (Claude Code) to diagnose this and draft this issue. I reviewed the results. The build and SDK results, and the on-board test, are from my own builds and BeagleBone Black.
