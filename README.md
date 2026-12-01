@@ -9,6 +9,7 @@ installs kas into `.venv/` on first use.
 | File | Purpose |
 | --- | --- |
 | `kas/bbb-ros2.yml` | Pinned layers, machine and local.conf settings |
+| `kas/selftest.yml` | Overlay for `oe-selftest` (turns off `rm_work`) |
 | `meta-bbb-ros/` | `bbb-ros-image`: `ros-image-core` + SSH + demo nodes, and ROS SDK packages for `populate_sdk` |
 | `build.sh` | Wrapper around kas |
 | `host/` | PC-side files: AppArmor profile for bitbake, `bbb-ros` SSH wrapper, `install-ros2` |
@@ -37,6 +38,8 @@ sudo apparmor_parser -r /etc/apparmor.d/bitbake
 ./build.sh sdk      # SDK
 ./build.sh shell    # bitbake shell
 ./build.sh checkout # only clone/update the layers
+./build.sh test-sdk # ROS SDK tests (see Tests)
+./build.sh selftest # ROS build-system tests (see Tests)
 ```
 
 Extra arguments go to bitbake. For example, `./build.sh image -k` keeps
@@ -238,6 +241,50 @@ For a package `hello` with an executable `talker`:
 scp install/lib/hello/talker root@192.168.7.2:/tmp/
 host/bbb-ros /tmp/talker
 ```
+
+## Tests
+
+The tests use Yocto's own test framework (oeqa) and live in
+`meta-bbb-ros/lib/oeqa/`. They cover the two meta-ros bugs this layer
+works around, and are written so they could move into meta-ros.
+
+```bash
+./build.sh sdk          # build the SDK first; test-sdk tests the built one
+./build.sh test-sdk     # SDK tests (bitbake -c testsdk)
+./build.sh selftest     # build-system tests (oe-selftest)
+```
+
+**SDK tests** (`sdk/cases/ros_sdk.py`): `test-sdk` installs the SDK in a
+temporary directory and checks that:
+
+- sourcing it sets up ROS (`ROS_DISTRO`, and `AMENT_PREFIX_PATH`
+  pointing into the SDK's target sysroot)
+- plain `cmake` finds `ament_cmake`
+- a minimal `rclcpp` node builds with colcon and with plain `cmake`, and
+  the result is an ELF for the target
+
+Each test skips if the SDK lacks the packages it needs. Without colcon,
+CMake needs `CMAKE_PREFIX_PATH="$AMENT_PREFIX_PATH"`: colcon sets that
+itself, and on Ubuntu plain `cmake` finds ROS through `PATH`, which the SDK
+leaves out. Only these ROS tests run by default (`TESTSDK_SUITES` in
+`kas/bbb-ros2.yml`).
+
+**Build-system tests** (`selftest/cases/ros_cross_python.py`): configure
+`unique-identifier-msgs` and read its `CMakeCache.txt` to check which
+Python and NumPy headers CMake chose ([meta-ros#1205](https://github.com/ros/meta-ros/issues/1205)).
+Checking the paths, rather than only that the build succeeds, also catches
+NumPy, which has no equivalent of Python's `LONG_BIT` check and builds
+silently with the wrong type sizes.
+
+- `test_target_python_headers`: with `ros-cross-python`, both are the
+  target's.
+- `test_upstream_still_needs_workaround`: without it, both are still the
+  native ones. When this fails, meta-ros has fixed #1205; drop the class
+  and this test.
+
+`oe-selftest` builds in a temporary `build-st/` (removed if the tests pass)
+and refuses to run with `rm_work` enabled, so `./build.sh selftest` adds
+the `kas/selftest.yml` overlay, which turns `rm_work` off for that run.
 
 ## Notes
 

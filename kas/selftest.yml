@@ -1,0 +1,11 @@
+# Overlay for oe-selftest, which refuses to run with rm_work enabled:
+#   kas shell kas/bbb-ros2.yml:kas/selftest.yml -c "oe-selftest -r ros_cross_python"
+# (./build.sh selftest does this.)
+header:
+  version: 14
+
+local_conf_header:
+  rm_work: ""
+  selftest: |
+    # oe-selftest requires this unset (poky sets the tested host distros)
+    SANITY_TESTED_DISTROS = ""

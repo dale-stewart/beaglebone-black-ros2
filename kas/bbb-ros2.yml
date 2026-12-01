@@ -66,11 +66,15 @@ local_conf_header:
   base: |
     # usrmerge is expected by meta-ros
     DISTRO_FEATURES:append = " usrmerge"
-    INHERIT += "rm_work"
     # SPDX generation adds a lot of build time; re-enable for release builds
     INHERIT_DISTRO:remove = "create-spdx"
     # keep the hash-equivalence DB next to sstate so it persists
     BB_HASHSERVE_DB_DIR = "${SSTATE_DIR}"
+
+  rm_work: |
+    # Delete each recipe's work dir once it's built, to save disk.
+    # kas/selftest.yml empties this block, because oe-selftest refuses rm_work.
+    INHERIT += "rm_work"
 
   systemd: |
     INIT_MANAGER = "systemd"
@@ -85,3 +89,10 @@ local_conf_header:
     # x86_64 host SDK; dev headers/libs only (dbg/src pkgs make it huge)
     SDKMACHINE = "x86_64"
     SDKIMAGE_FEATURES = "dev-pkgs"
+
+  test: |
+    # Enables 'bitbake <image> -c testsdk' (and testimage). Only the ROS
+    # SDK tests from meta-bbb-ros/lib/oeqa/sdk/cases run by default;
+    # set TESTSDK_SUITES = "" to also run oe-core's generic SDK tests.
+    IMAGE_CLASSES += "testimage"
+    TESTSDK_SUITES ?= "ros_sdk"

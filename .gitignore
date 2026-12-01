@@ -4,3 +4,4 @@
 /cache/
 /build.log
 /build-sdk.log
+__pycache__/
