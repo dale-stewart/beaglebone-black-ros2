@@ -47,3 +47,7 @@ EXTRA_OECMAKE:append:class-target = " \
 ```
 
 I'm using this second approach as a global class in my own layer: [`ros-cross-python.bbclass`](https://github.com/dale-stewart/beaglebone-black-ros2/blob/4705d5a72634141768eead3d86b3c6678aea2f78/meta-bbb-ros/classes/ros-cross-python.bbclass). It is enabled via `INHERIT` and applies only to target-side `ros_ament_cmake` recipes. With it, the full `ros-core` image and the `populate_sdk` build for Lyrical complete on beaglebone-yocto, and `demo_nodes_cpp talker` runs on the board.
+
+---
+
+*AI disclosure:* I used an AI coding assistant (Claude Code) to diagnose this, write the workaround class, and draft this comment. I reviewed the results. The build results and the on-board test are from my own build and BeagleBone Black.
