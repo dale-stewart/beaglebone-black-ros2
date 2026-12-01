@@ -7,6 +7,7 @@
 #   ./build.sh checkout   only clone/update the layers
 #   ./build.sh test-sdk   run the ROS SDK tests against the built SDK
 #   ./build.sh selftest   run the ROS build-system tests (oe-selftest)
+#   ./build.sh test-board run the ROS runtime tests on the board over SSH
 #
 # Extra args after the command go to bitbake, e.g. ./build.sh image -k
 set -euo pipefail
@@ -31,5 +32,6 @@ case "$cmd" in
     checkout) exec "$KAS" checkout "$KAS_FILE" ;;
     test-sdk) exec "$KAS" build "$KAS_FILE" --task testsdk -- "$@" ;;
     selftest) exec "$KAS" shell "$KAS_FILE:kas/selftest.yml" -c "oe-selftest -r ros_cross_python $*" ;;
-    *) echo "usage: $0 [image|sdk|shell|checkout|test-sdk|selftest]" >&2; exit 2 ;;
+    test-board) exec "$KAS" build "$KAS_FILE:kas/test-board.yml" --task testimage -- "$@" ;;
+    *) echo "usage: $0 [image|sdk|shell|checkout|test-sdk|selftest|test-board]" >&2; exit 2 ;;
 esac

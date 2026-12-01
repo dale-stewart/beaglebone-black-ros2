@@ -1,0 +1,13 @@
+# Overlay that runs the runtime tests (bitbake -c testimage) on a real
+# BeagleBone Black over the USB network link instead of QEMU:
+#   kas build kas/bbb-ros2.yml:kas/test-board.yml --task testimage
+# (./build.sh test-board does this.) The board must be running the image.
+header:
+  version: 14
+
+local_conf_header:
+  test-board: |
+    TEST_TARGET = "simpleremote"
+    TEST_TARGET_IP = "192.168.7.2"
+    TEST_SERVER_IP = "192.168.7.1"
+    TEST_SUITES = "ping ssh ros_runtime"

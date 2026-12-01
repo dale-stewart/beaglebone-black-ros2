@@ -10,6 +10,7 @@ installs kas into `.venv/` on first use.
 | --- | --- |
 | `kas/bbb-ros2.yml` | Pinned layers, machine and local.conf settings |
 | `kas/selftest.yml` | Overlay for `oe-selftest` (turns off `rm_work`) |
+| `kas/test-board.yml` | Overlay that runs the runtime tests on the board over SSH |
 | `meta-bbb-ros/` | `bbb-ros-image`: `ros-image-core` + SSH + demo nodes, and ROS SDK packages for `populate_sdk` |
 | `build.sh` | Wrapper around kas |
 | `host/` | PC-side files: AppArmor profile for bitbake, `bbb-ros` SSH wrapper, `install-ros2` |
@@ -40,6 +41,7 @@ sudo apparmor_parser -r /etc/apparmor.d/bitbake
 ./build.sh checkout # only clone/update the layers
 ./build.sh test-sdk # ROS SDK tests (see Tests)
 ./build.sh selftest # ROS build-system tests (see Tests)
+./build.sh test-board # ROS runtime tests on the board (see Tests)
 ```
 
 Extra arguments go to bitbake. For example, `./build.sh image -k` keeps
@@ -245,13 +247,14 @@ host/bbb-ros /tmp/talker
 ## Tests
 
 The tests use Yocto's own test framework (oeqa) and live in
-`meta-bbb-ros/lib/oeqa/`. They cover the two meta-ros bugs this layer
-works around, and are written so they could move into meta-ros.
+`meta-bbb-ros/lib/oeqa/`. They cover the meta-ros bugs this layer works
+around, and are written so they could move into meta-ros.
 
 ```bash
 ./build.sh sdk          # build the SDK first; test-sdk tests the built one
 ./build.sh test-sdk     # SDK tests (bitbake -c testsdk)
 ./build.sh selftest     # build-system tests (oe-selftest)
+./build.sh test-board   # runtime tests on the board (bitbake -c testimage)
 ```
 
 **SDK tests** (`sdk/cases/ros_sdk.py`): `test-sdk` installs the SDK in a
@@ -262,11 +265,27 @@ temporary directory and checks that:
 - plain `cmake` finds `ament_cmake`
 - a minimal `rclcpp` node builds with colcon and with plain `cmake`, and
   the result is an ELF for the target
+- a pure-Python (`ament_python`) package builds with colcon
+- an interface package (a message with fixed-size `float64`, `int64` and
+  `int32` arrays) builds with colcon, CMake used the target's Python and
+  NumPy headers, and the generated modules are target ELFs
 
 Each test skips if the SDK lacks the packages it needs. Without colcon,
 CMake needs `CMAKE_PREFIX_PATH="$AMENT_PREFIX_PATH"`: colcon sets that
 itself, and on Ubuntu plain `cmake` finds ROS through `PATH`, which the SDK
-leaves out. Only these ROS tests run by default (`TESTSDK_SUITES` in
+leaves out.
+
+Interface packages also need
+`--cmake-args -DPython3_NumPy_INCLUDE_DIR=$OECORE_TARGET_SYSROOT/usr/lib/python3.14/site-packages/numpy/_core/include`.
+CMake finds NumPy by importing it with the SDK's x86-64 `python3`, but the
+SDK puts the target's ARM NumPy first on `PYTHONPATH`, so the import fails
+and CMake reports NumPy missing. (`ros-sdk-env` exports
+`PYTHON3_NUMPY_INCLUDE_DIR`, but CMake doesn't read it, and it names
+`numpy/core`, which NumPy 2 renamed to `numpy/_core`.)
+`test_sdk_still_needs_numpy_hint` is a canary: when it fails, the SDK
+finds NumPy by itself and the hint can go.
+
+Only these ROS tests run by default (`TESTSDK_SUITES` in
 `kas/bbb-ros2.yml`).
 
 **Build-system tests** (`selftest/cases/ros_cross_python.py`): configure
@@ -281,6 +300,28 @@ silently with the wrong type sizes.
 - `test_upstream_still_needs_workaround`: without it, both are still the
   native ones. When this fails, meta-ros has fixed #1205; drop the class
   and this test.
+
+**Runtime tests** (`runtime/cases/ros_runtime.py`): run over SSH on the
+board (`kas/test-board.yml` sets `TEST_TARGET = "simpleremote"`), or on
+QEMU with a QEMU `MACHINE`. The board must be running the current image on
+the USB link. They check that:
+
+- `rclpy` imports
+- a Python node hears the C++ `demo_nodes_cpp` talker, and the C++
+  listener hears the Python `demo_nodes_py` talker
+- messages with NumPy array fields (`sensor_msgs/Imu`,
+  `unique_identifier_msgs/UUID`) survive a serialize/deserialize round
+  trip through their C extensions
+
+Message modules built against another architecture's NumPy headers
+(#1205) build cleanly but break at runtime. Built that way in the SDK, the
+`int64` fields of the interface fixture above abort on the board with
+"Assertion `PyArray_TYPE(seq_field) == NPY_INT64' failed";
+`files/ros/numpy_roundtrip.py numbers` runs that check. None of the image's
+own messages have fixed-size 64-bit integer arrays, the type whose NumPy
+type code differs between x86-64 (`long`) and 32-bit ARM (`long long`), so
+the round trip on them is a smoke test rather than proof of correct
+headers.
 
 `oe-selftest` builds in a temporary `build-st/` (removed if the tests pass)
 and refuses to run with `rm_work` enabled, so `./build.sh selftest` adds
