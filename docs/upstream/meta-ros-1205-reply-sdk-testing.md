@@ -1,5 +1,22 @@
 Thanks, that scope makes sense. Here's some feedback on what to test, based on a small first cut I built in my own layer to try the idea.
 
+### Grow the suite test-first, one issue at a time
+
+Since defining the scope is the hard part, I'd suggest not defining all of it up front. Instead, build the suite incrementally, starting from known issues:
+
+1. For an open issue, write a test that **fails** on current meta-ros, for the reason the issue describes.
+2. The fix is done when that test **passes**, and the rest of the suite still passes too.
+3. The test stays in the suite as a regression test, so the suite grows with each issue.
+
+That gives coverage where it's needed now, and a framework to extend. The broader items, such as SDK variants, the tutorials, the OEROS containers or colcon-buildx, can be added the same way as each becomes a priority: start with a test that fails until that case works.
+
+For #1205, that means a test that fails on meta-ros today and passes once `ros_ament_cmake.bbclass` uses `python3targetconfig`. The rest of the suite then shows whether the change caused new failures, which is the evidence you want before making it. I checked my issue-specific tests this way, failing without the fix and passing with it:
+- the #1920 SDK tests, against SDKs with each missing package left out
+- the #1205 header check, with my workaround class disabled
+- the NumPy round trip, against a module built with the wrong headers
+
+Where my layer works around an upstream bug, I also added a "canary" test that fails once upstream fixes it, so I know when to drop the workaround.
+
 ### Use oeqa, so the tests live in the layer
 
 oe-core's test framework already covers both halves of what you described, and it finds test cases in any layer's `lib/oeqa/` directory:
@@ -37,7 +54,7 @@ I then tested Python and interface packages in the SDK, and ran the results on t
    _numbers_s.c:93: ros_sdk_interfaces__msg__numbers__convert_from_py: Assertion `PyArray_TYPE(seq_field) == NPY_INT64' failed.
    ```
 
-   Built against the target's headers, the same serialize/deserialize round trip passes on the board, with the exact CDR bytes expected. `int64` is the type whose NumPy type code differs between x86-64 (`long`) and 32-bit ARM (`long long`). Float and smaller integer arrays round-trip either way, so a runtime test for #1205 needs a message with a fixed-size `int64` array. None of the messages in my image (`ros-core` plus common interfaces) have one.
+   Built against the target's headers, the same serialize/deserialize round trip passes on the board, with the exact CDR bytes expected. `int64` is the type whose NumPy type code differs between x86-64 (`long`) and 32-bit ARM (`long long`). In the failing build, the message's `float64` array converted before the `int64` one aborted. So a runtime test for #1205 needs a message with a fixed-size `int64` array, and none of the messages in my image (`ros-core` plus common interfaces) have one.
 
 For the runtime tests I used oe-core's `testimage`. With `TEST_TARGET = "simpleremote"`, the same tests run over SSH on real hardware as on QEMU, so a 32-bit board or `qemuarm` both work. My runtime tests ([`ros_runtime.py`](https://github.com/dale-stewart/beaglebone-black-ros2/blob/124bb05/meta-bbb-ros/lib/oeqa/runtime/cases/ros_runtime.py)) check that `rclpy` imports, that C++ and Python nodes hear each other in both directions, and the NumPy round trip ([`numpy_roundtrip.py`](https://github.com/dale-stewart/beaglebone-black-ros2/blob/124bb05/meta-bbb-ros/lib/oeqa/files/ros/numpy_roundtrip.py)).
 
