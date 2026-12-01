@@ -104,3 +104,9 @@ nodes need no cross-compilation.
   `bbb-ros-image.bb` appends them itself. Reported upstream as
   [ros/meta-ros#1920](https://github.com/ros/meta-ros/issues/1920); drop the
   workaround once it's fixed.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The layers this build fetches (bitbake,
+openembedded-core, meta-yocto, meta-openembedded, meta-ros) and the packages
+they build keep their own licenses.
