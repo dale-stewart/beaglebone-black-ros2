@@ -11,7 +11,7 @@ installs kas into `.venv/` on first use.
 | `kas/bbb-ros2.yml` | Pinned layers, machine and local.conf settings |
 | `meta-bbb-ros/` | `bbb-ros-image`: `ros-image-core` + SSH + demo nodes, and ROS SDK packages for `populate_sdk` |
 | `build.sh` | Wrapper around kas |
-| `host/` | PC-side files: AppArmor profile for bitbake, `bbb-ros` SSH wrapper |
+| `host/` | PC-side files: AppArmor profile for bitbake, `bbb-ros` SSH wrapper, `install-ros2` |
 
 ## Host setup (Ubuntu 26.04)
 
@@ -174,6 +174,50 @@ Remove it with `sudo nmcli connection delete bbb-usb` if it's no longer
 needed; NetworkManager then falls back to DHCP from the board.
 
 The setup comes from `meta-bbb-ros/recipes-connectivity/bbb-usb-net/`.
+
+## ROS 2 on your PC
+
+The `ros2` CLI is slow on the BBB (`ros2 --help` takes about 13 s), so
+it's handier to run it on your PC and reach the board's nodes over the
+network. ROS 2 isn't on PyPI, so `pip`/`uv` can't install it.
+`host/install-ros2` installs Lyrical from the official ROS apt
+repository:
+
+```bash
+host/install-ros2             # ros-lyrical-ros-base: CLI and core libraries
+host/install-ros2 --desktop   # ros-lyrical-desktop: adds RViz, rqt and demos
+```
+
+It checks that packages.ros.org supports your Ubuntu release, enables
+`universe`, installs the `ros2-apt-source` package (which adds the
+repository and its signing key), then installs the ROS packages. It also
+installs `example-interfaces`, because the board's demo nodes publish its
+message types and `ros-base` doesn't include it; without it,
+`ros2 topic echo /chatter` reports "The message type
+'example_interfaces/msg/String' is invalid". It uses `sudo` for apt and is
+safe to rerun.
+
+Then load ROS in each shell, or add the line to `~/.bashrc`:
+
+```bash
+source /opt/ros/lyrical/setup.bash
+```
+
+To check that the PC sees the board, start a talker on the board and
+listen on the PC:
+
+```bash
+host/bbb-ros /opt/ros/lyrical/lib/demo_nodes_cpp/talker &
+sleep 5
+ros2 topic echo /chatter
+```
+
+Discovery takes a few seconds. Without the wait, `ros2 topic echo` exits
+with "does not appear to be published yet … Could not determine the type",
+and `ros2 node list` can come back empty; run them again. If nothing
+arrives, check for a firewall blocking UDP on
+`enx020000bbb001` (`sudo ufw status`) and that `ROS_DOMAIN_ID` is the same
+on both sides (unset means 0).
 
 ## Using the SDK
 
