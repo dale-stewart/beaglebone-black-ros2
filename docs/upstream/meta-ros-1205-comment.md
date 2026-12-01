@@ -46,6 +46,4 @@ EXTRA_OECMAKE:append:class-target = " \
 "
 ```
 
-I'm using this second approach as a global class in my own layer. With it, the full `ros-core` image and the `populate_sdk` build for Lyrical complete on beaglebone-yocto, and `demo_nodes_cpp talker` runs on the board.
-
-I can send a PR for either approach. Which one would maintainers prefer?
+I'm using this second approach as a global class in my own layer: [`ros-cross-python.bbclass`](https://github.com/dale-stewart/beaglebone-black-ros2/blob/4705d5a72634141768eead3d86b3c6678aea2f78/meta-bbb-ros/classes/ros-cross-python.bbclass). It is enabled via `INHERIT` and applies only to target-side `ros_ament_cmake` recipes. With it, the full `ros-core` image and the `populate_sdk` build for Lyrical complete on beaglebone-yocto, and `demo_nodes_cpp talker` runs on the board.
