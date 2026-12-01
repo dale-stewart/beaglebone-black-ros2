@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Run a command on the BBB over SSH with the ROS 2 environment loaded.
+#
+#   host/bbb-ros ros2 node list
+#   host/bbb-ros ros2 topic echo /chatter
+#   host/bbb-ros                         # interactive login shell
+#
+# `ssh host 'cmd'` doesn't run login scripts, so /etc/profile.d/ros.sh
+# never loads; this loads /etc/ros/environment first instead. On images
+# without it, it falls back to sourcing /opt/ros/<distro>/setup.sh.
+#
+# Environment:
+#   BBB_HOST        target (default root@192.168.7.2)
+#   BBB_SSH_OPTS    extra ssh options, e.g. "-o ConnectTimeout=5"
+#   BBB_ROS_DISTRO  distro for the fallback (default lyrical)
+set -euo pipefail
+
+host="${BBB_HOST:-root@192.168.7.2}"
+distro="${BBB_ROS_DISTRO:-lyrical}"
+read -r -a ssh_opts <<< "${BBB_SSH_OPTS:-}"
+
+# No command: a normal login, which loads the environment itself.
+if [[ $# -eq 0 ]]; then
+    exec ssh "${ssh_opts[@]}" "$host"
+fi
+
+# Allocate a terminal when we have one, so Ctrl-C stops the remote command
+# (e.g. `ros2 topic echo`) instead of leaving it running on the board.
+if [[ -t 0 && -t 1 ]]; then
+    ssh_opts+=(-t)
+fi
+
+# Quote each argument for the board's shell, so it arrives unchanged.
+cmd=""
+for arg in "$@"; do
+    cmd+=" '${arg//\'/\'\\\'\'}'"
+done
+
+remote="if [ -r /etc/ros/environment ]; then
+    set -a; . /etc/ros/environment; set +a
+    PATH=\"/opt/ros/\$ROS_DISTRO/bin:\$PATH\"
+else
+    . /opt/ros/$distro/setup.sh
+fi
+exec$cmd"
+
+exec ssh "${ssh_opts[@]}" "$host" "$remote"

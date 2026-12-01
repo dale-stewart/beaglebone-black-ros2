@@ -11,6 +11,7 @@ installs kas into `.venv/` on first use.
 | `kas/bbb-ros2.yml` | Pinned layers, machine and local.conf settings |
 | `meta-bbb-ros/` | `bbb-ros-image`: `ros-image-core` + SSH + demo nodes, and ROS SDK packages for `populate_sdk` |
 | `build.sh` | Wrapper around kas |
+| `host/` | PC-side files: AppArmor profile for bitbake, `bbb-ros` SSH wrapper |
 
 ## Host setup (Ubuntu 26.04)
 
@@ -102,9 +103,11 @@ drop the `sudo`, add yourself to the `dialout` group with
 
 ### Running ROS
 
+Login shells (serial console or `ssh root@192.168.7.2`) already have the
+ROS environment, so there's no `setup.sh` to source:
+
 ```bash
 # on the board
-source /opt/ros/lyrical/setup.sh
 ros2 run demo_nodes_cpp talker
 ```
 
@@ -112,7 +115,37 @@ ros2 run demo_nodes_cpp talker
 Python, so the first line can take 10–30 seconds. Running the binary
 directly, `/opt/ros/lyrical/lib/demo_nodes_cpp/talker`, starts at once.
 To watch the topic, open a second login over SSH (the serial port allows
-only one) and run `ros2 topic echo /chatter` after sourcing `setup.sh`.
+only one) and run `ros2 topic echo /chatter`.
+
+The environment comes from the `bbb-ros-env` package. `/etc/ros/environment`
+holds the variables that `/opt/ros/lyrical/setup.sh` would set, and
+`/etc/profile.d/ros.sh` loads them at login. Sourcing `setup.sh` instead
+takes about 2.5 s on the BBB because it runs Python. A systemd service
+that runs a node can load the same file. Services have no `HOME`, so also
+give ROS a log directory, or the node aborts with "Failed to get logging
+directory":
+
+```ini
+[Service]
+EnvironmentFile=/etc/ros/environment
+Environment=ROS_LOG_DIR=/var/log/ros
+LogsDirectory=ros
+ExecStart=/opt/ros/lyrical/lib/demo_nodes_cpp/talker
+```
+
+A single command over SSH (`ssh root@192.168.7.2 'cmd'`) skips the login
+scripts, so it has no ROS environment. Use `host/bbb-ros` from your PC
+instead. It loads the environment, then runs the command:
+
+```bash
+host/bbb-ros ros2 node list
+host/bbb-ros ros2 topic echo /chatter   # Ctrl-C stops it on the board too
+host/bbb-ros                            # plain interactive login
+```
+
+Set `BBB_HOST` to target another board (default `root@192.168.7.2`) and
+`BBB_SSH_OPTS` for extra ssh options. On images without
+`/etc/ros/environment`, it sources `setup.sh` instead.
 
 ## USB networking
 
@@ -153,13 +186,13 @@ cd ~/my_ws && colcon build
 The SDK includes colcon, ament, rclcpp and the rosidl generators. Python
 nodes need no cross-compilation.
 
-To run a cross-compiled node, copy it to the board and run it after
-sourcing ROS, which puts the ROS libraries on the library path. For a
-package `hello` with an executable `talker`:
+To run a cross-compiled node, copy it to the board and run it with the
+ROS environment loaded, which puts the ROS libraries on the library path.
+For a package `hello` with an executable `talker`:
 
 ```bash
 scp install/lib/hello/talker root@192.168.7.2:/tmp/
-ssh root@192.168.7.2 '. /opt/ros/lyrical/setup.sh && /tmp/talker'
+host/bbb-ros /tmp/talker
 ```
 
 ## Notes

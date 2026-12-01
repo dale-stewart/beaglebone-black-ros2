@@ -1,0 +1,13 @@
+# ROS 2 environment: the fixed result of sourcing @ROS_PREFIX@/setup.sh,
+# without its ~2.5 s of Python startup on the BBB.
+#
+# Plain KEY=VALUE lines so that both shells (/etc/profile.d/ros.sh) and
+# systemd units (EnvironmentFile=/etc/ros/environment) can read it.
+# PATH isn't set here because systemd can't prepend to it; ros.sh does that.
+ROS_DISTRO=@ROS_DISTRO@
+ROS_VERSION=2
+ROS_PYTHON_VERSION=@ROS_PYTHON_VERSION@
+ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+AMENT_PREFIX_PATH=@ROS_PREFIX@
+LD_LIBRARY_PATH=@ROS_LIBDIR@
+PYTHONPATH=@ROS_PYTHONPATH@

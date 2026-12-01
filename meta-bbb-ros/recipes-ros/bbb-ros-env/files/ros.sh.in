@@ -1,0 +1,10 @@
+# Load the ROS 2 environment into login shells (see /etc/ros/environment).
+if [ -r /etc/ros/environment ]; then
+    set -a
+    . /etc/ros/environment
+    set +a
+    case ":$PATH:" in
+        *:@ROS_BINDIR@:*) ;;
+        *) PATH="@ROS_BINDIR@:$PATH" ;;
+    esac
+fi
