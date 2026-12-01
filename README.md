@@ -338,7 +338,10 @@ the `kas/selftest.yml` overlay, which turns `rm_work` off for that run.
   `ros-cross-python` class in `meta-bbb-ros/classes/` points CMake at the
   target's Python and NumPy headers instead. Tracked upstream in
   [ros/meta-ros#1205](https://github.com/ros/meta-ros/issues/1205); drop the
-  class once it's fixed.
+  class once it's fixed. The tests under [Tests](#tests), proposed as a
+  start on an upstream SDK test suite, are described in a
+  [comment](https://github.com/ros/meta-ros/issues/1205#issuecomment-7322615622)
+  on that issue.
 - Lyrical's `ros-sdk.inc` in meta-ros is missing packages the SDK needs
   (`nativesdk-ros-sdk-env`, `ament-cmake-ros-core` and others), so
   `bbb-ros-image.bb` appends them itself. Reported upstream as
