@@ -93,3 +93,8 @@ nodes need no cross-compilation.
   Python and launch-heavy setups small.
 - 32-bit ARM is a Tier 3 platform for ROS 2 upstream. meta-ros builds it,
   but upstream doesn't CI-test it.
+- Lyrical's `ros-sdk.inc` in meta-ros is missing packages the SDK needs
+  (`nativesdk-ros-sdk-env`, `ament-cmake-ros-core` and others), so
+  `bbb-ros-image.bb` appends them itself. Reported upstream as
+  [ros/meta-ros#1920](https://github.com/ros/meta-ros/issues/1920); drop the
+  workaround once it's fixed.
