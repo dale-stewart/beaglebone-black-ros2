@@ -15,6 +15,12 @@ installs kas into `.venv/` on first use.
 ## Host setup (Ubuntu 26.04)
 
 Install the [Yocto build host packages](https://docs.yoctoproject.org/wrynose/ref-manual/system-requirements.html#required-packages-for-the-build-host).
+On an Ubuntu 26.04 desktop, these were the ones still missing:
+
+```bash
+sudo apt install chrpath diffstat lz4 python3-git python3-subunit
+```
+
 Bitbake also needs unprivileged user namespaces, which Ubuntu restricts
 through AppArmor by default. Allow them for bitbake only:
 
@@ -29,31 +35,84 @@ sudo apparmor_parser -r /etc/apparmor.d/bitbake
 ./build.sh          # image
 ./build.sh sdk      # SDK
 ./build.sh shell    # bitbake shell
+./build.sh checkout # only clone/update the layers
 ```
+
+Extra arguments go to bitbake. For example, `./build.sh image -k` keeps
+building past a failed task so you see every failure in one run.
 
 The build directory is `build/`. Downloads and sstate are kept in `cache/`. A first build takes several hours and
 100+ GB of disk.
 
 Outputs are written to `build/tmp/deploy/`:
 - `images/beaglebone-yocto/bbb-ros-image-lyrical-beaglebone-yocto.rootfs.wic.zst` (+ `.wic.bmap`)
-- `sdk/poky-glibc-x86_64-bbb-ros-image-cortexa8hf-neon-beaglebone-yocto-toolchain-*.sh`
+- `sdk/poky-glibc-x86_64-bbb-ros-image-lyrical-cortexa8hf-neon-beaglebone-yocto-toolchain-*.sh`
 
 ## Flash and boot
 
+Install bmaptool (`sudo apt install bmaptool`), put the microSD card in
+your PC and find its device with `lsblk`. Writing to the wrong device
+erases it. Unmount any partitions your desktop auto-mounted, then write
+the image:
+
 ```bash
+udisksctl unmount -b /dev/sdX1   # and /dev/sdX2, if mounted
 sudo bmaptool copy build/tmp/deploy/images/beaglebone-yocto/bbb-ros-image-lyrical-beaglebone-yocto.rootfs.wic.zst /dev/sdX
 ```
 
-To boot from the SD card, hold the **S2 (boot)** button while applying
-power. Otherwise the board boots from eMMC. The serial console is on the
-6-pin J1 header at 115200 8N1. Root login has no password (see the `dev`
-block in `kas/bbb-ros2.yml`, and remove it before deploying).
+bmaptool uses the `.wic.bmap` next to the image to skip empty space.
+"Device or resource busy" means a partition is still mounted. "No medium
+found" means the reader doesn't see the card; reseat it. Without bmaptool,
+`zstdcat <image>.wic.zst | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress`
+also works, more slowly.
+
+To boot from the SD card, remove power, insert the card, then hold the
+**S2 (boot)** button (near the SD slot) while applying power. Release it
+after a few seconds. Otherwise the board boots from eMMC. Root login has
+no password (see the `dev` block in `kas/bbb-ros2.yml`, and remove it
+before deploying).
+
+After a reflash the board has a new SSH host key, so clear the old one
+with `ssh-keygen -R 192.168.7.2`.
+
+### Serial console
+
+The serial console is on the 6-pin J1 header at 115200 8N1. With an FTDI
+TTL-232R-3V3 cable (3.3 V; the BBB's pins aren't 5 V tolerant), pin 1 is
+the one marked with a white dot, next to the barrel jack:
+
+| TTL-232R wire | BBB J1 pin |
+| --- | --- |
+| Black (GND) | 1 |
+| Orange (TXD) | 4 (RX) |
+| Yellow (RXD) | 5 (TX) |
+
+Leave the red (5 V) wire unconnected. The cable shows up as
+`/dev/ttyUSB0`:
+
+```bash
+sudo screen /dev/ttyUSB0 115200
+```
+
+Connect before powering the board to see U-Boot and the kernel boot. To
+exit, press **Ctrl-A**, **k**, then **y**. **Ctrl-A**, **d** only detaches,
+leaving `screen` holding the port (reattach with `sudo screen -r`). To
+drop the `sudo`, add yourself to the `dialout` group with
+`sudo usermod -aG dialout $USER`, then log out and back in.
+
+### Running ROS
 
 ```bash
 # on the board
 source /opt/ros/lyrical/setup.sh
 ros2 run demo_nodes_cpp talker
 ```
+
+`ros2` is a Python program and the BBB's Cortex-A8 is slow to start
+Python, so the first line can take 10–30 seconds. Running the binary
+directly, `/opt/ros/lyrical/lib/demo_nodes_cpp/talker`, starts at once.
+To watch the topic, open a second login over SSH (the serial port allows
+only one) and run `ros2 topic echo /chatter` after sourcing `setup.sh`.
 
 ## USB networking
 
@@ -66,6 +125,10 @@ board. On the PC the interface is always `enx020000bbb001`.
 ssh root@192.168.7.2
 ```
 
+To check the link, run `networkctl` on the board; `usb0` should be
+`configured`. On the PC, `ip addr show enx020000bbb001` should show
+`192.168.7.1` marked `dynamic`.
+
 If NetworkManager doesn't pick up the address automatically, add a static
 profile once:
 
@@ -73,6 +136,9 @@ profile once:
 sudo nmcli con add type ethernet ifname enx020000bbb001 con-name bbb-usb \
     ipv4.method manual ipv4.addresses 192.168.7.1/24 ipv6.method link-local
 ```
+
+Remove it with `sudo nmcli connection delete bbb-usb` if it's no longer
+needed; NetworkManager then falls back to DHCP from the board.
 
 The setup comes from `meta-bbb-ros/recipes-connectivity/bbb-usb-net/`.
 
@@ -86,6 +152,15 @@ cd ~/my_ws && colcon build
 
 The SDK includes colcon, ament, rclcpp and the rosidl generators. Python
 nodes need no cross-compilation.
+
+To run a cross-compiled node, copy it to the board and run it after
+sourcing ROS, which puts the ROS libraries on the library path. For a
+package `hello` with an executable `talker`:
+
+```bash
+scp install/lib/hello/talker root@192.168.7.2:/tmp/
+ssh root@192.168.7.2 '. /opt/ros/lyrical/setup.sh && /tmp/talker'
+```
 
 ## Notes
 
