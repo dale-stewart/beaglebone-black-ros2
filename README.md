@@ -343,7 +343,10 @@ the `kas/selftest.yml` overlay, which turns `rm_work` off for that run.
   (`nativesdk-ros-sdk-env`, `ament-cmake-ros-core` and others), so
   `bbb-ros-image.bb` appends them itself. Reported upstream as
   [ros/meta-ros#1920](https://github.com/ros/meta-ros/issues/1920); drop the
-  workaround once it's fixed.
+  workaround once it's fixed. The NumPy and `CMAKE_PREFIX_PATH` hints
+  described under [Tests](#tests) are reported in a
+  [follow-up comment](https://github.com/ros/meta-ros/issues/1920#issuecomment-7325989283)
+  on the same issue.
 
 ## License
 
