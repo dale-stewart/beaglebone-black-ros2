@@ -93,6 +93,12 @@ nodes need no cross-compilation.
   Python and launch-heavy setups small.
 - 32-bit ARM is a Tier 3 platform for ROS 2 upstream. meta-ros builds it,
   but upstream doesn't CI-test it.
+- meta-ros compiles target ROS packages against the build host's Python
+  headers, which breaks 32-bit targets like the BBB. The
+  `ros-cross-python` class in `meta-bbb-ros/classes/` points CMake at the
+  target's Python and NumPy headers instead. Tracked upstream in
+  [ros/meta-ros#1205](https://github.com/ros/meta-ros/issues/1205); drop the
+  class once it's fixed.
 - Lyrical's `ros-sdk.inc` in meta-ros is missing packages the SDK needs
   (`nativesdk-ros-sdk-env`, `ament-cmake-ros-core` and others), so
   `bbb-ros-image.bb` appends them itself. Reported upstream as
