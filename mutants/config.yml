@@ -1,0 +1,64 @@
+# Configuration mutants for tools/mutate.
+#
+# Each mutant is a small, deliberate break in this repo's build
+# configuration. tools/mutate applies one at a time (as a kas overlay),
+# runs the test stages listed, and reports whether a test caught it.
+#
+#   name    unique id
+#   conf    lines added to local.conf
+#   stages  test suites to run: sdk (testsdk), selftest (oe-selftest)
+#   expect  the test that should catch it (a suffix of the test id), or
+#           null if no test is expected to: a known gap
+#   why     what the mutant breaks, in the terms a user would notice
+#
+# A mutant that no test catches, and isn't a gap we accept, is a missing
+# test: write one that fails with the mutant and passes without it.
+
+- name: no-ros-sdk-env
+  conf: 'TOOLCHAIN_HOST_TASK:remove:pn-bbb-ros-image = "nativesdk-ros-sdk-env"'
+  stages: [sdk]
+  expect: test_ros_environment
+  why: Sourcing the SDK no longer sets up ROS (meta-ros#1920).
+
+- name: no-ament-cmake-ros-core
+  conf: 'TOOLCHAIN_TARGET_TASK:remove:pn-bbb-ros-image = "ament-cmake-ros-core"'
+  stages: [sdk]
+  expect: test_colcon_build
+  why: Every rclcpp package fails to configure in the SDK (meta-ros#1920).
+
+- name: no-python-cmake-module
+  conf: 'TOOLCHAIN_TARGET_TASK:remove:pn-bbb-ros-image = "python-cmake-module"'
+  stages: [sdk]
+  expect: null
+  why: Packages that use python_cmake_module (in Lyrical, cv_bridge and a few others outside this image) won't configure in the SDK.
+  # Known gap (pilot, 2026-12-02): Lyrical's interface generators don't use
+  # it, so no fixture here does. Testing it would mean a fixture for a
+  # dependency nothing in this project has.
+
+- name: no-pluginlib
+  conf: 'TOOLCHAIN_TARGET_TASK:remove:pn-bbb-ros-image = "pluginlib"'
+  stages: [sdk]
+  expect: null
+  why: Plugin packages may not build in the SDK. No fixture uses pluginlib.
+  # Equivalent in this image (pilot, 2026-12-02): other packages pull it
+  # into the SDK anyway. Keep it in case the image changes.
+
+- name: no-ament-lint-common
+  conf: 'TOOLCHAIN_TARGET_TASK:remove:pn-bbb-ros-image = "ament-lint-common"'
+  stages: [sdk]
+  expect: null
+  why: Packages using ament_lint_auto may not configure. No fixture does.
+  # Equivalent in this image (pilot, 2026-12-02): other packages pull it
+  # into the SDK anyway. Keep it in case the image changes.
+
+- name: no-ros-cross-python
+  conf: 'INHERIT:remove = "ros-cross-python"'
+  stages: [selftest]
+  expect: test_target_python_headers
+  why: ROS packages compile against the build host's Python and NumPy headers (meta-ros#1205).
+
+- name: cross-python-without-numpy
+  conf: 'EXTRA_OECMAKE:remove = "-DPython3_NumPy_INCLUDE_DIR=${STAGING_LIBDIR}/python${PYTHON_BASEVERSION}/site-packages/numpy/_core/include"'
+  stages: [selftest]
+  expect: test_target_python_headers
+  why: Message modules use the host's NumPy headers and abort on int64 arrays at runtime (meta-ros#1205).

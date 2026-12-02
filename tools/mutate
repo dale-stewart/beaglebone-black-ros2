@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Mutation testing for this repo's build configuration.
+
+Applies each mutant in a mutants file (default: mutants/config.yml) as a kas
+overlay, one at a time, rebuilds what it affects, runs the test stages it
+names, and reports whether a test caught it:
+
+  killed        a test failed: the suite detects this break
+  survived      every test passed: a gap, unless the mutant expects that
+  equivalent    the mutant didn't change the SDK, so there was nothing to test
+  build-broken  the build failed before any test ran: caught, but not by a test
+  error         the tests didn't produce results; see the logs
+
+Usage:
+  tools/mutate                     baseline, then every mutant
+  tools/mutate --only NAME [...]   only the named mutants
+  tools/mutate --list              list the mutants and exit
+  tools/mutate --no-baseline-tests trust that the unmutated tests pass
+
+The baseline (unmutated) run must pass, or the results mean nothing. Logs and
+the report go to build/mutate/. Each SDK mutant leaves its SDK in
+tmp/deploy/sdk, so the run ends by rebuilding the unmutated SDK (from
+sstate); if a run is interrupted, ./build.sh sdk restores it.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD = ROOT / "build"
+WORK = BUILD / "mutate"
+OVERLAY = WORK / "overlay.yml"
+RESULTS = BUILD / "tmp" / "log" / "oeqa" / "testresults.json"
+SDK_DIR = BUILD / "tmp" / "deploy" / "sdk"
+SELFTEST_DIR = ROOT / "build-st"   # oe-selftest's copy of build/, kept on failure
+STAGES = {"sdk": "sdk", "selftest": "oeselftest"}   # stage -> oeqa TEST_TYPE
+FAILING = ("FAILED", "ERROR")
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def build_sh(args, logfile, overlay):
+    """Run ./build.sh with output to logfile; return its exit status."""
+    env = None
+    if overlay:
+        env = dict(os.environ, KAS_OVERLAY=str(OVERLAY.relative_to(ROOT)))
+    logfile.parent.mkdir(parents=True, exist_ok=True)
+    with open(logfile, "w") as f:
+        return subprocess.run([str(ROOT / "build.sh"), *args], cwd=ROOT, env=env,
+                              stdout=f, stderr=subprocess.STDOUT).returncode
+
+
+def result_runs():
+    if not RESULTS.exists():
+        return {}
+    with open(RESULTS) as f:
+        return json.load(f)
+
+
+def new_results(before, test_type):
+    """Merge the {test id: status} of the oeqa runs added since `before`."""
+    merged = {}
+    for key, run in result_runs().items():
+        if key not in before and run["configuration"].get("TEST_TYPE") == test_type:
+            merged.update({t: r["status"] for t, r in run["result"].items()})
+    return merged
+
+
+def sdk_manifests():
+    return {p.name: p.read_text() for p in sorted(SDK_DIR.glob("*.manifest"))}
+
+
+def remove_selftest_dir():
+    if SELFTEST_DIR.is_dir():
+        shutil.rmtree(SELFTEST_DIR)
+
+
+def run_stage(stage, logdir, overlay, baseline_manifests=None):
+    """Run one stage. Returns (outcome, {test id: status})."""
+    if stage == "sdk":
+        if build_sh(["sdk"], logdir / "sdk-build.log", overlay):
+            return "build-broken", {}
+        if baseline_manifests is not None and sdk_manifests() == baseline_manifests:
+            return "equivalent", {}
+        before = set(result_runs())
+        build_sh(["test-sdk"], logdir / "sdk-test.log", overlay)
+    elif stage == "selftest":
+        # oe-selftest refuses to start if a failed run left build-st behind
+        remove_selftest_dir()
+        before = set(result_runs())
+        build_sh(["selftest"], logdir / "selftest.log", overlay)
+        remove_selftest_dir()
+    else:
+        raise ValueError("unknown stage %r" % stage)
+    results = new_results(before, STAGES[stage])
+    if not results:
+        return "error", {}
+    if any(s in FAILING for s in results.values()):
+        return "killed", results
+    return "passed", results
+
+
+def write_overlay(mutant):
+    OVERLAY.parent.mkdir(parents=True, exist_ok=True)
+    conf = "# tools/mutate: %s\n%s\n" % (mutant["name"], mutant["conf"].strip())
+    with open(OVERLAY, "w") as f:
+        yaml.safe_dump({"header": {"version": 14},
+                        "local_conf_header": {"mutant": conf}},
+                       f, default_style=None, sort_keys=False)
+
+
+def classify(stage_outcomes):
+    outcomes = [o for o, _ in stage_outcomes.values()]
+    for outcome in ("build-broken", "error", "killed"):
+        if outcome in outcomes:
+            return outcome
+    if all(o == "equivalent" for o in outcomes):
+        return "equivalent"
+    return "survived"
+
+
+def verdict(mutant, outcome, failed):
+    expect = mutant.get("expect")
+    if outcome == "killed":
+        if expect and any(t.endswith(expect) for t in failed):
+            return "as expected"
+        return "killed, but not by %s" % expect if expect else "unexpectedly killed"
+    if outcome == "survived":
+        return "known gap" if expect is None else "MISSED: expected %s to fail" % expect
+    return "check the logs" if outcome in ("error", "build-broken") else ""
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("mutants", nargs="?", default=str(ROOT / "mutants" / "config.yml"))
+    ap.add_argument("--only", nargs="+", metavar="NAME")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--no-baseline-tests", action="store_true")
+    args = ap.parse_args()
+
+    with open(args.mutants) as f:
+        mutants = yaml.safe_load(f)
+    if args.only:
+        unknown = set(args.only) - {m["name"] for m in mutants}
+        if unknown:
+            sys.exit("unknown mutant(s): %s" % ", ".join(sorted(unknown)))
+        mutants = [m for m in mutants if m["name"] in args.only]
+    if args.list:
+        for m in mutants:
+            log("%-28s %-10s %s" % (m["name"], ",".join(m["stages"]), m["why"]))
+        return
+    stages = sorted({s for m in mutants for s in m["stages"]})
+    if WORK.exists():
+        shutil.rmtree(WORK)
+
+    # Baseline: the unmutated suite must pass
+    log("baseline: %s" % ", ".join(stages))
+    baseline = {}
+    baseline_manifests = None
+    for stage in stages:
+        if stage == "sdk":
+            if build_sh(["sdk"], WORK / "baseline" / "sdk-build.log", False):
+                sys.exit("baseline SDK build failed; see build/mutate/baseline/")
+            baseline_manifests = sdk_manifests()
+        if args.no_baseline_tests:
+            continue
+        outcome, results = run_stage(stage, WORK / "baseline", False)
+        bad = sorted(t for t, s in results.items() if s in FAILING)
+        if outcome not in ("passed",) or bad:
+            sys.exit("baseline %s: %s %s; fix that first (logs in build/mutate/baseline/)"
+                     % (stage, outcome, " ".join(bad)))
+        baseline.update(results)
+        log("  %s: %d tests pass" % (stage, len(results)))
+
+    rows = []
+    try:
+        for m in mutants:
+            start = time.monotonic()
+            log("%s: %s" % (m["name"], m["why"]))
+            write_overlay(m)
+            logdir = WORK / m["name"]
+            per_stage = {s: run_stage(s, logdir, True, baseline_manifests) for s in m["stages"]}
+            outcome = classify(per_stage)
+            results = {t: s for _, r in per_stage.values() for t, s in r.items()}
+            failed = sorted(t for t, s in results.items() if s in FAILING)
+            newly_skipped = sorted(t for t, s in results.items()
+                                   if s == "SKIPPED" and baseline.get(t) == "PASSED")
+            row = {
+                "name": m["name"], "outcome": outcome,
+                "verdict": verdict(m, outcome, failed),
+                "failed": failed, "newly_skipped": newly_skipped,
+                "stages": {s: o for s, (o, _) in per_stage.items()},
+                "minutes": round((time.monotonic() - start) / 60, 1),
+            }
+            rows.append(row)
+            log("  %s (%s), %.1f min%s" % (outcome, row["verdict"] or "-", row["minutes"],
+                "; failed: " + ", ".join(failed) if failed else ""))
+            if newly_skipped:
+                log("  skipped instead of run: " + ", ".join(newly_skipped))
+    finally:
+        OVERLAY.unlink(missing_ok=True)
+        if "sdk" in stages:
+            log("restoring the unmutated SDK")
+            if build_sh(["sdk"], WORK / "restore-sdk.log", False):
+                log("  failed: run ./build.sh sdk before using the SDK")
+        write_report(rows)
+
+
+def write_report(rows):
+    WORK.mkdir(parents=True, exist_ok=True)
+    with open(WORK / "report.json", "w") as f:
+        json.dump(rows, f, indent=2)
+    killed = sum(r["outcome"] in ("killed", "build-broken") for r in rows)
+    counted = sum(r["outcome"] in ("killed", "build-broken", "survived") for r in rows)
+    lines = ["| Mutant | Outcome | Verdict | Caught by |", "|---|---|---|---|"]
+    for r in rows:
+        lines.append("| %s | %s | %s | %s |" % (r["name"], r["outcome"], r["verdict"],
+                                                "<br>".join(r["failed"])))
+    lines.append("")
+    lines.append("Caught %d of %d mutants that changed the build (equivalent and error "
+                 "mutants aren't counted)." % (killed, counted))
+    report = "\n".join(lines) + "\n"
+    (WORK / "report.md").write_text(report)
+    log("\n" + report + "\nReport: %s" % (WORK / "report.md"))
+
+
+if __name__ == "__main__":
+    main()

@@ -10,10 +10,13 @@
 #   ./build.sh test-board run the ROS runtime tests on the board over SSH
 #
 # Extra args after the command go to bitbake, e.g. ./build.sh image -k
+#
+# KAS_OVERLAY=path/to/overlay.yml adds a kas overlay to every command
+# (tools/mutate uses it to apply one mutant at a time).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-KAS_FILE=kas/bbb-ros2.yml
+KAS_FILE=kas/bbb-ros2.yml${KAS_OVERLAY:+:$KAS_OVERLAY}
 KAS="${KAS:-$PWD/.venv/bin/kas}"
 if [[ ! -x "$KAS" ]]; then
     python3 -m venv .venv && .venv/bin/pip install -q kas

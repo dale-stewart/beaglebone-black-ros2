@@ -13,6 +13,7 @@ installs kas into `.venv/` on first use.
 | `kas/test-board.yml` | Overlay that runs the runtime tests on the board over SSH |
 | `meta-bbb-ros/` | `bbb-ros-image`: `ros-image-core` + SSH + demo nodes, and ROS SDK packages for `populate_sdk` |
 | `build.sh` | Wrapper around kas |
+| `mutants/`, `tools/mutate` | Mutation testing of the build configuration (see Tests) |
 | `host/` | PC-side files: AppArmor profile for bitbake, `bbb-ros` SSH wrapper, `install-ros2` |
 
 ## Host setup (Ubuntu 26.04)
@@ -326,6 +327,44 @@ headers.
 `oe-selftest` builds in a temporary `build-st/` (removed if the tests pass)
 and refuses to run with `rm_work` enabled, so `./build.sh selftest` adds
 the `kas/selftest.yml` overlay, which turns `rm_work` off for that run.
+
+### Mutation testing
+
+Passing tests show the build works; they don't show the tests would notice
+if it broke. `tools/mutate` checks that. Each mutant in
+`mutants/config.yml` is a deliberate break in the build configuration,
+such as a package removed from the SDK or the `ros-cross-python` class
+disabled. The runner applies one mutant at a time as a kas overlay
+(through `KAS_OVERLAY` in `build.sh`), rebuilds what it affects, runs the
+tests it names, and reports:
+
+| Outcome | Meaning |
+| --- | --- |
+| killed | A test failed: the tests catch this break |
+| survived | Every test passed: a missing test, unless the mutant marks it as a known gap (`expect: null`) |
+| equivalent | The SDK came out identical, so the mutant changed nothing |
+| build-broken | The build failed before any test ran |
+
+Each mutant names the test expected to catch it, and the report flags any
+that were caught by something else or missed.
+
+```bash
+tools/mutate --list                    # the mutants
+tools/mutate                           # all of them: baseline, then each mutant
+tools/mutate --only no-ros-cross-python
+```
+
+The unmutated tests run first and must pass. Logs and `report.md` go to
+`build/mutate/`. Each SDK mutant rebuilds the SDK (mostly from sstate), and
+the run ends by restoring the unmutated SDK. Runtime tests aren't included,
+because `test-board` tests whatever is flashed on the board, not the
+mutant's image.
+
+To close a gap the report shows, write a test that fails with the mutant
+and passes without it, then rerun that mutant.
+
+The first run's results and findings are in
+[docs/mutation-testing-pilot.md](docs/mutation-testing-pilot.md).
 
 ## Notes
 
